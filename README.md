@@ -17,7 +17,7 @@ AI Agent Workflow Builder is a full-stack visual automation platform for designi
 - **Real-Time Execution Observability**: Live execution timeline showing step-by-step progress (0/4, 1/4, 2/4, etc.), elapsed duration, and live status pulses.
 - **Node & Canvas Governance**: Per-node locking to prevent accidental movement/deletion, plus canvas locking to freeze viewport navigation during inspection.
 - **Tenant & RBAC Isolation**: Multi-tenant architecture with strict organization boundaries and role permissions (`owner`, `editor`, `viewer`).
-- **Demo Mode**: Instant demo session initialization for rapid evaluation without manual signup steps.
+- **Demo Mode**: Browser-only guest preview, independent of backend authentication, for editing and simulating a small workflow.
 - **Interactive Workflow Guide**: Built-in interactive walkthrough and cheatsheet modal.
 
 ---
@@ -117,8 +117,9 @@ For rapid testing and evaluation without manual account registration:
 
 1. Open the application.
 2. Click **"Try Demo — Instant Access"** on the login screen.
-3. The platform automatically authenticates a provisioned demo account through the standard Nhost authentication pipeline.
-4. A clean, pre-configured 4-node workflow (**Trigger &rarr; AI Agent &rarr; Condition &rarr; Notify**) is loaded on the canvas ready to run.
+3. A clean, pre-configured 4-node workflow (**Trigger &rarr; AI Agent &rarr; Condition &rarr; Notify**) opens in an isolated browser-only workspace, with no account or access token.
+4. Edit nodes and connections and click Run to see a simulated execution timeline. The preview supports one connected linear path, including structured conditions and approval pauses. AI, HTTP, database and notification outputs are mocked; no real data or external services are accessed, and edits remain in memory until leaving the workspace.
+5. Sign in normally for the authenticated backend experience (requires an available Nhost project and configured credentials). The public shared-account endpoint has been retired.
 
 ---
 

@@ -77,7 +77,7 @@ export function ExecutionTimeline({
       }
       case "notify": {
         const ch = out.channel || "Email";
-        return `${ch} delivered`;
+        return out.simulated ? `${ch} simulated` : `${ch} delivered`;
       }
       case "approval_gate":
         return stepRun.status === "completed"
