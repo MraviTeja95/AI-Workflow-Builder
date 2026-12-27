@@ -1,6 +1,7 @@
 "use client";
 
-import { Handle, Position, type NodeProps, type Node, NodeToolbar } from "@xyflow/react";
+import { Handle, Position, type NodeProps, type Node, NodeToolbar, useUpdateNodeInternals } from "@xyflow/react";
+import { useEffect } from "react";
 import type { WorkflowNodeData } from "@/types/workflow";
 
 // Readable label map
@@ -19,6 +20,9 @@ export function WorkflowNode({
   data,
   selected,
 }: NodeProps<Node<WorkflowNodeData>>) {
+  const compact = Boolean(data.compactLayout);
+  const updateNodeInternals = useUpdateNodeInternals();
+  useEffect(() => { updateNodeInternals(id); }, [compact, id, updateNodeInternals]);
   const isCondition = data.nodeType === "condition";
   const isTrigger   = data.nodeType === "trigger";
   const status      = data.executionStatus;
@@ -148,7 +152,7 @@ export function WorkflowNode({
         offset={10}
       >
         <div
-          className="flex items-center gap-1 select-none whitespace-nowrap"
+          className="workflow-node-tools flex items-center gap-1 select-none whitespace-nowrap"
           style={{
             borderRadius: "var(--radius-card)",
             borderWidth: "1px",
@@ -225,7 +229,7 @@ export function WorkflowNode({
         <Handle
           type="target"
           id="target"
-          position={Position.Left}
+          position={compact ? Position.Top : Position.Left}
           className="!h-2.5 !w-2.5 !border-2 !bg-[var(--accent)] transition-transform hover:scale-125"
           style={{ borderColor: "var(--bg-secondary)" }}
         />
@@ -296,30 +300,20 @@ export function WorkflowNode({
       {/* ── Source Handles ─────────────────────────────────────────── */}
       {isCondition ? (
         <>
-          <div className="absolute right-0 top-[30%] flex items-center translate-x-full pr-1">
-            <Handle
-              type="source"
-              id="true"
-              position={Position.Right}
-              className="!h-2.5 !w-2.5 !border-2 transition-transform hover:scale-125"
-              style={{ borderColor: "var(--bg-secondary)", background: "var(--success)" }}
-            />
-          </div>
-          <div className="absolute right-0 top-[70%] flex items-center translate-x-full pr-1">
-            <Handle
-              type="source"
-              id="false"
-              position={Position.Right}
-              className="!h-2.5 !w-2.5 !border-2 transition-transform hover:scale-125"
-              style={{ borderColor: "var(--bg-secondary)", background: "var(--destructive)" }}
-            />
-          </div>
+          <Handle type="source" id="true" position={compact ? Position.Bottom : Position.Right}
+            className="!h-2.5 !w-2.5 !border-2 transition-transform hover:scale-125"
+            style={{ ...(compact ? { left: "30%" } : { top: "30%" }), borderColor: "var(--bg-secondary)", background: "var(--success)" }}
+          />
+          <Handle type="source" id="false" position={compact ? Position.Bottom : Position.Right}
+            className="!h-2.5 !w-2.5 !border-2 transition-transform hover:scale-125"
+            style={{ ...(compact ? { left: "70%" } : { top: "70%" }), borderColor: "var(--bg-secondary)", background: "var(--destructive)" }}
+          />
         </>
       ) : (
         <Handle
           type="source"
           id="source"
-          position={Position.Right}
+          position={compact ? Position.Bottom : Position.Right}
           className="!h-2.5 !w-2.5 !border-2 !bg-[var(--accent)] transition-transform hover:scale-125"
           style={{ borderColor: "var(--bg-secondary)" }}
         />

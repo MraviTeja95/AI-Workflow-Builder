@@ -37,7 +37,7 @@ export function LoginScreen({ onTryDemo }: { onTryDemo: () => void }) {
   const isBusy = isSubmitting;
 
   return (
-    <div className="flex min-h-screen text-white overflow-hidden selection:bg-[var(--accent)]/20 selection:text-white"
+    <div className="workflow-login flex min-h-screen text-white overflow-hidden selection:bg-[var(--accent)]/20 selection:text-white"
          style={{ background: "var(--bg-primary)" }}>
 
       {/* ── LEFT PANEL — Product Presentation ── */}
@@ -162,7 +162,7 @@ export function LoginScreen({ onTryDemo }: { onTryDemo: () => void }) {
       </div>
 
       {/* ── RIGHT PANEL — Authentication ── */}
-      <div className="flex w-full flex-col items-center justify-center lg:flex-1 lg:max-w-md xl:max-w-lg px-8 sm:px-12 py-16 relative"
+      <div className="workflow-login-form flex w-full flex-col items-center justify-center lg:flex-1 lg:max-w-md xl:max-w-lg px-8 sm:px-12 py-16 relative"
            style={{ background: "var(--bg-primary)" }}>
 
         {/* Separator */}

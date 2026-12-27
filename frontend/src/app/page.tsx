@@ -131,7 +131,7 @@ const initialEdges: Edge[] = [
     id: "e-cond-notify",
     source: "condition-3",
     target: "notify-4",
-    sourceHandle: "source",
+    sourceHandle: "true",
     targetHandle: "target",
     animated: true,
     style: EDGE_STYLE,
@@ -141,6 +141,17 @@ const initialEdges: Edge[] = [
 const nodeTypes = {
   workflowNode: WorkflowNode,
 };
+
+const COMPACT_EDITOR = "(max-width: 1023px)";
+
+function starterNodes(compact: boolean): Node<WorkflowNodeData>[] {
+  const copy: Node<WorkflowNodeData>[] = JSON.parse(JSON.stringify(initialNodes));
+  // Default graph is laid out to read top-to-bottom on a narrow display.
+  // Saved workflow coordinates are left unchanged when a device rotates.
+  return compact
+    ? copy.map((node, i) => ({ ...node, position: { x: 60, y: 40 + i * 135 } }))
+    : copy;
+}
 
 export default function Home() {
   const { isAuthenticated, isLoading } = useAuth();
@@ -167,16 +178,44 @@ function WorkflowEditor({ isDemo = false, onExitDemo }: { isDemo?: boolean; onEx
   const isLoading = !isDemo && auth.isLoading;
   const isAuthenticated = !isDemo && auth.isAuthenticated;
 
+  const [startedCompact] = useState(() => typeof window !== "undefined" && window.matchMedia(COMPACT_EDITOR).matches);
+  const [isCompact, setIsCompact] = useState(startedCompact);
+  const [mobilePanel, setMobilePanel] = useState<"nodes" | "inspect" | null>(null);
   const [workflowId, setWorkflowId] = useState<string | null>(null);
   const [workflowName, setWorkflowName] = useState(() => (isDemo ? "AI Workflow Demo" : ""));
   const [nodes, setNodes, onNodesChange] =
-    useNodesState<Node<WorkflowNodeData>>(initialNodes);
+    useNodesState<Node<WorkflowNodeData>>(starterNodes(startedCompact));
   const [edges, setEdges, onEdgesChange] =
     useEdgesState<Edge>(initialEdges);
   const [nodeCounter, setNodeCounter] = useState(4);
   const [selectedNodeId, setSelectedNodeId] = useState<string | null>(null);
   const [isCanvasLocked, setIsCanvasLocked] = useState(false);
   const [isGuideOpen, setIsGuideOpen] = useState(false);
+
+  useEffect(() => {
+    // Switching from a scrolled phone login form should always reveal the editor's header.
+    if (startedCompact) window.scrollTo(0, 0);
+  }, [startedCompact]);
+
+  useEffect(() => {
+    const layout = window.matchMedia(COMPACT_EDITOR);
+    const update = () => {
+      setIsCompact(layout.matches);
+      if (!layout.matches) setMobilePanel(null);
+    };
+    layout.addEventListener("change", update);
+    update();
+    return () => layout.removeEventListener("change", update);
+  }, []);
+
+  useEffect(() => {
+    if (!mobilePanel || !isCompact) return;
+    const closeOnEscape = (event: KeyboardEvent) => {
+      if (event.key === "Escape") setMobilePanel(null);
+    };
+    window.addEventListener("keydown", closeOnEscape);
+    return () => window.removeEventListener("keydown", closeOnEscape);
+  }, [mobilePanel, isCompact]);
 
   const [saveStatus, setSaveStatus] = useState<
     "idle" | "saving" | "saved" | "error"
@@ -225,7 +264,7 @@ function WorkflowEditor({ isDemo = false, onExitDemo }: { isDemo?: boolean; onEx
       if (!ignore) {
         setWorkflowId(null);
         setWorkflowName("AI Workflow Demo");
-        setNodes(JSON.parse(JSON.stringify(initialNodes)));
+        setNodes(starterNodes(startedCompact));
         setEdges(JSON.parse(JSON.stringify(initialEdges)));
         setNodeCounter(4);
         setSelectedNodeId(null);
@@ -301,7 +340,7 @@ function WorkflowEditor({ isDemo = false, onExitDemo }: { isDemo?: boolean; onEx
     return () => {
       ignore = true;
     };
-  }, [isDemo, isLoading, isAuthenticated, accessToken, setEdges, setNodes]);
+  }, [isDemo, isLoading, isAuthenticated, accessToken, setEdges, setNodes, startedCompact]);
 
   // Connect handles
   const onConnect = useCallback(
@@ -322,11 +361,19 @@ function WorkflowEditor({ isDemo = false, onExitDemo }: { isDemo?: boolean; onEx
     [setEdges]
   );
 
+  const selectNodeForInspection = useCallback((nodeId: string) => {
+    setSelectedNodeId(nodeId);
+    if (isCompact) setMobilePanel("inspect");
+  }, [isCompact]);
+
   const onNodeClick = useCallback(
     (_: React.MouseEvent, node: Node<WorkflowNodeData>) => {
+      // On touch screens tap selects the node without getting in the way of
+      // drag/handle gestures. The Inspector is also one tap away in the toolbar.
       setSelectedNodeId(node.id);
+      if (!isCompact) setMobilePanel(null);
     },
-    []
+    [isCompact]
   );
 
   const onPaneClick = useCallback(() => {
@@ -395,10 +442,12 @@ function WorkflowEditor({ isDemo = false, onExitDemo }: { isDemo?: boolean; onEx
       const newNode: Node<WorkflowNodeData> = {
         id: newNodeId,
         type: "workflowNode",
-        position: {
-          x: 180 + (nodes.length % 3) * 220,
-          y: 120 + Math.floor(nodes.length / 3) * 140,
-        },
+        position: isCompact
+          ? { x: 60, y: Math.max(0, ...nodes.map(node => node.position.y)) + 135 }
+          : {
+              x: 180 + (nodes.length % 3) * 220,
+              y: 120 + Math.floor(nodes.length / 3) * 140,
+            },
         data: {
           label: template.label,
           icon: template.icon,
@@ -410,8 +459,9 @@ function WorkflowEditor({ isDemo = false, onExitDemo }: { isDemo?: boolean; onEx
       setNodes((currentNodes) => [...currentNodes, newNode]);
       setNodeCounter(newCounter);
       setSelectedNodeId(newNodeId);
+      if (isCompact) setMobilePanel("inspect");
     },
-    [nodeCounter, nodes.length, setNodes]
+    [nodeCounter, nodes, setNodes, isCompact]
   );
 
   // Delete selected node and its connected edges (respects locked state)
@@ -1047,11 +1097,12 @@ function WorkflowEditor({ isDemo = false, onExitDemo }: { isDemo?: boolean; onEx
         draggable: !node.data.locked,
         data: {
           ...node.data,
+          compactLayout: isCompact,
           onLockToggle: (nodeId: string) => lockNodeRef.current(nodeId),
           onDeleteNode: (nodeId: string) => deleteNodeRef.current(nodeId),
         },
       })),
-    [nodes]
+    [nodes, isCompact]
   );
 
   // Keyboard Delete/Backspace handler for selected nodes — respects locked state
@@ -1077,10 +1128,10 @@ function WorkflowEditor({ isDemo = false, onExitDemo }: { isDemo?: boolean; onEx
 
   // Editor is mounted only for authenticated users or an isolated local demo.
   return (
-    <main className="min-h-screen text-white flex flex-col" style={{ background: "var(--bg-primary)" }}>
+    <main className="workflow-editor min-h-screen text-white flex flex-col" style={{ background: "var(--bg-primary)" }}>
 
       {/* ── Header ─────────────────────────────────────────────────────── */}
-      <header className="flex h-12 shrink-0 items-center justify-between px-5" style={{
+      <header className="workflow-header flex h-12 shrink-0 items-center justify-between px-5" style={{
         borderBottom: "1px solid var(--separator-light)",
         background: "rgba(0,0,0,0.80)",
         backdropFilter: "blur(20px)",
@@ -1088,7 +1139,7 @@ function WorkflowEditor({ isDemo = false, onExitDemo }: { isDemo?: boolean; onEx
       }}>
 
         {/* Left: Brand logo + workflow name */}
-        <div className="flex items-center gap-3 min-w-0">
+        <div className="workflow-header-name flex items-center gap-3 min-w-0">
           <div className="flex items-center gap-2.5 shrink-0">
             <BrandLogo size={26} />
             <span className="hidden sm:block" style={{ fontSize: "var(--text-footnote)", fontWeight: 600, color: "var(--text-secondary)" }}>Workflow Builder</span>
@@ -1097,8 +1148,9 @@ function WorkflowEditor({ isDemo = false, onExitDemo }: { isDemo?: boolean; onEx
           <div className="hidden sm:block shrink-0" style={{ height: "16px", width: "1px", background: "var(--separator-light)" }} />
 
           {/* Workflow name — editable */}
-          <div className="flex items-center gap-2 min-w-0">
+          <div className="workflow-name-field flex items-center gap-2 min-w-0">
             <input
+              aria-label="Workflow name"
               value={workflowName}
               onChange={(e) => {
                 setWorkflowName(e.target.value);
@@ -1119,7 +1171,7 @@ function WorkflowEditor({ isDemo = false, onExitDemo }: { isDemo?: boolean; onEx
         </div>
 
         {/* Right: Status + Save + Run + User */}
-        <div className="flex items-center gap-2 shrink-0">
+        <div className="workflow-header-actions flex items-center gap-2 shrink-0">
 
           {/* Save status */}
           {statusMessage && !activeWorkflowRunId && (
@@ -1189,7 +1241,7 @@ function WorkflowEditor({ isDemo = false, onExitDemo }: { isDemo?: boolean; onEx
             )}
           </button>
 
-          <div style={{ height: "16px", width: "1px", background: "var(--separator-light)" }} />
+          <div className="workflow-header-divider" style={{ height: "16px", width: "1px", background: "var(--separator-light)" }} />
 
           {/* User + Org */}
           <div className="flex items-center gap-2">
@@ -1238,23 +1290,48 @@ function WorkflowEditor({ isDemo = false, onExitDemo }: { isDemo?: boolean; onEx
       </header>
 
       {isDemo && (
-        <div role="status" style={{ background: "var(--accent-dim)", color: "var(--text-primary)", padding: "8px 16px", fontSize: "12px" }}>
-          Guest simulation · Edits stay in this tab. AI, database, HTTP and notification steps use mock outputs; no external actions or real data. The preview follows a linear workflow and stops at a false condition.
-          {statusMessage && <span> — {statusMessage}</span>}
+        <div role="status" className="workflow-guest-status" style={{ background: "var(--accent-dim)", color: "var(--text-primary)", padding: "8px 16px", fontSize: "12px" }}>
+          <span className="guest-status-desktop">Guest simulation · Edits stay in this tab. AI, database, HTTP and notification steps use mock outputs; no external actions or real data. The preview follows a linear workflow and stops at a false condition.</span>
+          <span className="guest-status-mobile"><strong>Guest simulation</strong> · Mock outputs only. No real data or external actions.</span>
+          {statusMessage && <span className="guest-status-message"> — {statusMessage}</span>}
         </div>
       )}
+      {!isDemo && statusMessage && (
+        <p role="status" className="workflow-mobile-status">{statusMessage}</p>
+      )}
 
-      <div className="flex flex-1 overflow-hidden">
+      <nav className="workflow-mobile-toolbar" aria-label="Workflow canvas tools">
+        <button type="button" aria-controls="workflow-node-palette" aria-expanded={mobilePanel === "nodes"}
+          onClick={() => setMobilePanel(value => value === "nodes" ? null : "nodes")}>
+          <span aria-hidden="true" className="mobile-tool-icon">＋</span> Add nodes
+        </button>
+        <button type="button" aria-controls="workflow-node-inspector" aria-expanded={mobilePanel === "inspect"}
+          onClick={() => setMobilePanel(value => value === "inspect" ? null : "inspect")}>
+          <span aria-hidden="true" className="mobile-tool-icon">☷</span> Inspector
+        </button>
+        <button type="button" onClick={handleSaveWorkflow} disabled={saveStatus === "saving" || isLoadingWorkflow || isRunningWorkflow}>
+          <span aria-hidden="true" className="mobile-tool-icon">✓</span> {saveStatus === "saving" ? "Saving…" : saveStatus === "saved" ? "Saved" : "Save"}
+        </button>
+      </nav>
+
+      <div className="workflow-body flex flex-1 overflow-hidden">
+        {mobilePanel && isCompact && (
+          <button type="button" className="workflow-panel-backdrop" aria-label="Close panel" onClick={() => setMobilePanel(null)} />
+        )}
 
         {/* ── Sidebar ─────────────────────────────────────────────────── */}
-        <aside className="w-56 shrink-0 overflow-y-auto flex flex-col" style={{
+        <aside id="workflow-node-palette" aria-label="Node palette" className={`workflow-palette w-56 shrink-0 overflow-y-auto flex flex-col ${mobilePanel === "nodes" ? "workflow-panel-open" : ""}`} style={{
           borderRight: "1px solid var(--separator-light)",
           background: "var(--bg-primary)",
         }}>
-          <div className="flex-1" style={{ padding: "var(--space-4)" }}>
+          <div className="workflow-mobile-panel-header">
+            <div><strong>Add nodes</strong><span>Choose a step for your workflow</span></div>
+            <button type="button" onClick={() => setMobilePanel(null)} aria-label="Close node palette">✕</button>
+          </div>
+          <div className="workflow-palette-content flex-1" style={{ padding: "var(--space-4)" }}>
 
             {/* Nodes section */}
-            <p style={{
+            <p className="workflow-palette-label" style={{
               fontSize: "var(--text-caption-2)",
               fontWeight: 600,
               textTransform: "uppercase" as const,
@@ -1265,7 +1342,7 @@ function WorkflowEditor({ isDemo = false, onExitDemo }: { isDemo?: boolean; onEx
               Add Nodes
             </p>
 
-            <div className="space-y-1">
+            <div className="workflow-palette-grid space-y-1">
               {([
                 { type: "trigger",      icon: "⚡", label: "Trigger",       desc: "Start of pipeline" },
                 { type: "ai_agent",     icon: "🤖", label: "AI Agent",       desc: "Gemini generation" },
@@ -1292,7 +1369,7 @@ function WorkflowEditor({ isDemo = false, onExitDemo }: { isDemo?: boolean; onEx
           </div>
 
           {/* Canvas Lock hint */}
-          <div style={{ borderTop: "1px solid var(--separator-light)", padding: "var(--space-4)" }}>
+          <div className="workflow-palette-hint" style={{ borderTop: "1px solid var(--separator-light)", padding: "var(--space-4)" }}>
             <p style={{ fontSize: "9px", color: "var(--text-tertiary)", lineHeight: 1.5 }}>
               Select a node to edit its properties. Use the canvas lock to freeze the viewport position.
             </p>
@@ -1300,11 +1377,14 @@ function WorkflowEditor({ isDemo = false, onExitDemo }: { isDemo?: boolean; onEx
         </aside>
 
         {/* ── Canvas & Timeline ────────────────────────────────────────── */}
-        <section className="flex-1 relative flex flex-col min-w-0">
+        <section className="workflow-canvas-section flex-1 relative flex flex-col min-w-0">
+          <div className="workflow-canvas-hint">
+            Drag canvas · Pinch to zoom · Select a node, then Inspector
+          </div>
 
           {/* ── Execution banners ── */}
           {effectiveWorkflowStatus === "paused" && !isBannerDismissed && (
-            <div className="absolute top-3 left-1/2 -translate-x-1/2 z-20 w-[92%] max-w-xl animate-fade-in-up" style={{
+            <div className="workflow-execution-banner absolute top-3 left-1/2 -translate-x-1/2 z-20 w-[92%] max-w-xl animate-fade-in-up" style={{
               borderRadius: "var(--radius-panel)",
               border: "1px solid rgba(255,159,10,0.30)",
               background: "rgba(28,28,30,0.95)",
@@ -1362,7 +1442,7 @@ function WorkflowEditor({ isDemo = false, onExitDemo }: { isDemo?: boolean; onEx
           )}
 
           {effectiveWorkflowStatus === "completed" && !isBannerDismissed && (
-            <div className="absolute top-3 left-1/2 -translate-x-1/2 z-20 w-[92%] max-w-xl animate-fade-in-up flex items-center justify-between gap-4" style={{
+            <div className="workflow-execution-banner absolute top-3 left-1/2 -translate-x-1/2 z-20 w-[92%] max-w-xl animate-fade-in-up flex items-center justify-between gap-4" style={{
               borderRadius: "var(--radius-panel)",
               border: "1px solid rgba(48,209,88,0.25)",
               background: "rgba(28,28,30,0.95)",
@@ -1396,7 +1476,7 @@ function WorkflowEditor({ isDemo = false, onExitDemo }: { isDemo?: boolean; onEx
           )}
 
           {effectiveWorkflowStatus === "failed" && !isBannerDismissed && (
-            <div className="absolute top-3 left-1/2 -translate-x-1/2 z-20 w-[92%] max-w-xl animate-fade-in-up flex items-center justify-between gap-4" style={{
+            <div className="workflow-execution-banner absolute top-3 left-1/2 -translate-x-1/2 z-20 w-[92%] max-w-xl animate-fade-in-up flex items-center justify-between gap-4" style={{
               borderRadius: "var(--radius-panel)",
               border: "1px solid rgba(255,69,58,0.25)",
               background: "rgba(28,28,30,0.95)",
@@ -1432,7 +1512,7 @@ function WorkflowEditor({ isDemo = false, onExitDemo }: { isDemo?: boolean; onEx
           )}
 
           {/* ── ReactFlow Canvas ── */}
-          <div className="flex-1 relative">
+          <div className="workflow-canvas flex-1 relative">
             <ReactFlow
               nodes={nodesWithCallbacks}
               edges={edges}
@@ -1443,6 +1523,12 @@ function WorkflowEditor({ isDemo = false, onExitDemo }: { isDemo?: boolean; onEx
               onPaneClick={onPaneClick}
               nodeTypes={nodeTypes}
               fitView
+              fitViewOptions={{ padding: isCompact ? 0.18 : 0.1 }}
+              minZoom={isCompact ? 0.18 : 0.5}
+              connectOnClick
+              connectionRadius={isCompact ? 34 : 20}
+              zoomOnPinch={!isCanvasLocked}
+              zoomOnDoubleClick={!isCompact && !isCanvasLocked}
               proOptions={{ hideAttribution: true }}
               // Canvas lock: only freezes pan & scroll-zoom; node selection and per-node locks remain independent
               panOnDrag={!isCanvasLocked}
@@ -1477,11 +1563,11 @@ function WorkflowEditor({ isDemo = false, onExitDemo }: { isDemo?: boolean; onEx
                 </ControlButton>
               </Controls>
 
-              <MiniMap
+              {!isCompact && <MiniMap
                 nodeColor="rgba(10,132,255,0.30)"
                 maskColor="rgba(0,0,0,0.70)"
                 className="opacity-80 hover:opacity-100 transition-opacity"
-              />
+              />}
             </ReactFlow>
           </div>
 
@@ -1490,7 +1576,7 @@ function WorkflowEditor({ isDemo = false, onExitDemo }: { isDemo?: boolean; onEx
             nodes={nodes}
             edges={edges}
             selectedNodeId={selectedNodeId}
-            onSelectNode={(nodeId) => setSelectedNodeId(nodeId)}
+            onSelectNode={selectNodeForInspection}
             onApproveStep={handleApproveStep}
             userRole={role}
             isRunning={isRunningWorkflow}
@@ -1500,17 +1586,23 @@ function WorkflowEditor({ isDemo = false, onExitDemo }: { isDemo?: boolean; onEx
         </section>
 
         {/* ── Properties Panel ── */}
+        <div id="workflow-node-inspector" aria-label="Node inspector" className={`workflow-inspector-wrap ${mobilePanel === "inspect" ? "workflow-panel-open" : ""}`}>
+          <div className="workflow-mobile-panel-header">
+            <div><strong>Inspector</strong><span>{selectedNode ? selectedNode.data.label : "Select a node from the canvas or timeline"}</span></div>
+            <button type="button" onClick={() => setMobilePanel(null)} aria-label="Close inspector">✕</button>
+          </div>
         <NodePropertiesPanel
           selectedNode={selectedNode}
           onUpdateNodeName={handleUpdateNodeName}
           onUpdateNodeConfig={handleUpdateNodeConfig}
-          onDeselectNode={() => setSelectedNodeId(null)}
+          onDeselectNode={() => { setSelectedNodeId(null); if (isCompact) setMobilePanel(null); }}
           onDeleteNode={handleDeleteNode}
           onApproveStep={handleApproveStep}
           onSave={handleSaveWorkflow}
           saveStatus={saveStatus}
           isSavingDisabled={isLoadingWorkflow || isRunningWorkflow}
         />
+        </div>
       </div>
 
       {/* ── Interactive Workflow Walkthrough Modal ── */}
