@@ -25,6 +25,7 @@ import { WorkflowGuide } from "@/components/WorkflowGuide";
 import { BrandLogo } from "@/components/BrandLogo";
 import { useAuth } from "@/context/AuthContext";
 import { useMounted } from "@/hooks/useMounted";
+import { planDemoRun, demoStepOutput } from "@/lib/demoSimulation";
 import { useWorkflowStepRunsSubscription } from "@/hooks/useWorkflowStepRunsSubscription";
 import {
   type WorkflowNodeData,
@@ -142,17 +143,29 @@ const nodeTypes = {
 };
 
 export default function Home() {
-  const {
-    user,
-    organization,
-    role,
-    isLoading,
-    isAuthenticated,
-    isDemo,
-    accessToken,
-    logout,
-  } = useAuth();
+  const { isAuthenticated, isLoading } = useAuth();
   const isMounted = useMounted();
+  const [guest, setGuest] = useState(false);
+
+  if (!isMounted) {
+    return <div className="flex min-h-screen items-center justify-center text-white">Loading Workflow Builder…</div>;
+  }
+  if (guest) return <WorkflowEditor key="isolated-demo" isDemo onExitDemo={() => setGuest(false)} />;
+  if (!isLoading && isAuthenticated) return <WorkflowEditor key="authenticated" />;
+  // The local demo does not wait for the remote auth provider to wake up.
+  return <LoginScreen onTryDemo={() => setGuest(true)} />;
+}
+
+function WorkflowEditor({ isDemo = false, onExitDemo }: { isDemo?: boolean; onExitDemo?: () => void }) {
+  const auth = useAuth();
+  const user = isDemo ? null : auth.user;
+  const organization = isDemo ? null : auth.organization;
+  // Local UI permission for simulated approval only; do not mint or attach an auth token.
+  const role = isDemo ? "owner" : auth.role;
+  const accessToken = isDemo ? null : auth.accessToken;
+  const logout = isDemo ? onExitDemo : auth.logout;
+  const isLoading = !isDemo && auth.isLoading;
+  const isAuthenticated = !isDemo && auth.isAuthenticated;
 
   const [workflowId, setWorkflowId] = useState<string | null>(null);
   const [workflowName, setWorkflowName] = useState(() => (isDemo ? "AI Workflow Demo" : ""));
@@ -270,11 +283,12 @@ export default function Home() {
       }
     }
 
+    if (typeof window !== "undefined" && isDemo) {
+      resetDemoSession();
+      return;
+    }
+
     if (typeof window !== "undefined" && !isLoading && isAuthenticated && accessToken) {
-      if (isDemo) {
-        resetDemoSession();
-        return;
-      }
 
       // Normal non-demo user workflow loading
       const params = new URLSearchParams(window.location.search);
@@ -287,7 +301,7 @@ export default function Home() {
     return () => {
       ignore = true;
     };
-  }, [isLoading, isAuthenticated, isDemo, accessToken, setEdges, setNodes]);
+  }, [isDemo, isLoading, isAuthenticated, accessToken, setEdges, setNodes]);
 
   // Connect handles
   const onConnect = useCallback(
@@ -439,6 +453,11 @@ export default function Home() {
       return;
     }
 
+    if (isDemo) {
+      setSaveStatus("saved");
+      setStatusMessage("Demo edits are kept in this tab only. Nothing was saved to a server.");
+      return;
+    }
     if (!accessToken) {
       setSaveStatus("error");
       setStatusMessage("Authentication token missing. Please sign in again.");
@@ -490,10 +509,92 @@ export default function Home() {
     }
   };
 
+  // Guest execution is a deterministic, in-memory simulation. This branch never
+  // calls workflow APIs, opens subscriptions, evaluates arbitrary code or sends
+  // credentials, notifications, database statements, external HTTP or LLM calls.
+  const demoPending = useRef<{ plan: Node<WorkflowNodeData>[]; index: number; runId: string; lastOutput: Record<string, unknown> } | null>(null);
+  const demoCancelled = useRef(false);
+  useEffect(() => {
+    demoCancelled.current = false;
+    return () => { demoCancelled.current = true; };
+  }, []);
+
+  const markDemoStep = useCallback((node: Node<WorkflowNodeData>, runId: string, status: StepRunStatus, output?: Record<string, unknown>) => {
+    const now = new Date().toISOString();
+    setNodes(current => current.map(item => item.id !== node.id ? item : ({
+      ...item,
+      data: {
+        ...item.data,
+        executionStatus: status,
+        executionError: null,
+        stepId: node.id,
+        userRole: "owner",
+        liveStepRun: {
+          id: `${runId}-${node.id}`, workflow_run_id: runId, workflow_step_id: node.id,
+          status, output: output ? { ...output, simulated: true } : undefined,
+          attempt_count: 1, started_at: now, created_at: now,
+          finished_at: status === "completed" || status === "skipped" ? now : null,
+        },
+      },
+    })));
+  }, [setNodes]);
+
+  const continueDemo = useCallback(async (
+    plan: Node<WorkflowNodeData>[], index: number, runId: string, previous: Record<string, unknown>
+  ) => {
+    try {
+      let lastOutput = previous;
+      for (let i = index; i < plan.length; i++) {
+        if (demoCancelled.current) return;
+        const node = plan[i];
+        if (node.data.nodeType === "approval_gate") {
+          markDemoStep(node, runId, "paused", { message: "Waiting for a simulated approval" });
+          demoPending.current = { plan, index: i, runId, lastOutput };
+          setWorkflowRunStatus("paused");
+          setWorkflowSummary({ pausedStepId: node.id, pausedStepName: node.data.label });
+          setStatusMessage("Simulated run paused for approval.");
+          return;
+        }
+        markDemoStep(node, runId, "running");
+        await new Promise(resolve => setTimeout(resolve, 300));
+        if (demoCancelled.current) return;
+        lastOutput = demoStepOutput(node, lastOutput);
+        markDemoStep(node, runId, "completed", lastOutput);
+        if (node.data.nodeType === "condition" && lastOutput.evaluatedValue === false) {
+          // This preview follows the starter's linear TRUE path only.
+          for (const remaining of plan.slice(i + 1)) markDemoStep(remaining, runId, "skipped", { message: "Simulated condition was false" });
+          break;
+        }
+      }
+      setWorkflowRunStatus("completed");
+      setWorkflowSummary({ completedCount: plan.length, totalCount: plan.length, finalOutput: "Simulated output only" });
+      setStatusMessage("Simulation finished. No external actions were performed.");
+    } catch (err) {
+      setWorkflowRunStatus("failed");
+      setStatusMessage(err instanceof Error ? err.message : "Demo simulation failed.");
+    } finally {
+      isRunningWorkflowRef.current = false;
+      setIsRunningWorkflow(false);
+    }
+  }, [markDemoStep]);
+
   // Approve step handler for approval_gate nodes
   const handleApproveStep = useCallback(
     async (stepId?: string) => {
-      if (!activeWorkflowRunId) return;
+      if (isDemo) {
+        const pending = demoPending.current;
+        if (!pending || isRunningWorkflowRef.current) return;
+        const node = pending.plan[pending.index];
+        if (stepId && stepId !== node.id) return;
+        demoPending.current = null;
+        isRunningWorkflowRef.current = true;
+        setIsRunningWorkflow(true);
+        setWorkflowRunStatus("running");
+        markDemoStep(node, pending.runId, "completed", { message: "Simulated approval granted" });
+        await continueDemo(pending.plan, pending.index + 1, pending.runId, pending.lastOutput);
+        return;
+      }
+      if (!activeWorkflowRunId || !accessToken) return;
 
       setIsBannerDismissed(false);
       setIsRunningWorkflow(true);
@@ -555,7 +656,7 @@ export default function Home() {
         setIsRunningWorkflow(false);
       }
     },
-    [activeWorkflowRunId, user, role, nodes.length]
+    [activeWorkflowRunId, user, role, nodes.length, isDemo, accessToken, markDemoStep, continueDemo]
   );
 
   // Stable ref for handleApproveStep to avoid triggering re-renders in the live step_runs effect
@@ -668,6 +769,29 @@ export default function Home() {
     }
     isRunningWorkflowRef.current = true;
     setIsRunningWorkflow(true);
+
+    if (isDemo) {
+      demoPending.current = null;
+      setIsBannerDismissed(false);
+      setWorkflowSummary(null);
+      setWorkflowRunStatus("running");
+      setStatusMessage("Running in browser-only simulation mode…");
+      const runId = `demo-${Date.now()}`;
+      setActiveWorkflowRunId(runId);
+      setNodes(current => current.map(node => ({ ...node, data: {
+        ...node.data, executionStatus: undefined, executionError: null, liveStepRun: undefined,
+      } })));
+      try {
+        const plan = planDemoRun(nodes, edges);
+        await continueDemo(plan, 0, runId, {});
+      } catch (err) {
+        setWorkflowRunStatus("failed");
+        setStatusMessage(err instanceof Error ? err.message : "Unable to start simulation.");
+        isRunningWorkflowRef.current = false;
+        setIsRunningWorkflow(false);
+      }
+      return;
+    }
 
     let currentId = workflowId;
     const effectiveName = workflowName.trim() || (isDemo ? "AI Workflow Demo" : "");
@@ -951,24 +1075,7 @@ export default function Home() {
     return () => document.removeEventListener("keydown", handleKeyDown);
   }, [selectedNodeId, nodes, handleDeleteNode]);
 
-  // 1. Loading State (Deterministic on initial SSR and hydration)
-  if (!isMounted || isLoading) {
-    return (
-      <div className="flex min-h-screen items-center justify-center text-white" style={{ background: "var(--bg-primary)" }}>
-        <div className="flex flex-col items-center gap-3">
-          <div className="h-8 w-8 animate-spin rounded-full border-2 border-t-transparent" style={{ borderColor: "var(--accent)", borderTopColor: "transparent" }} />
-          <p style={{ fontSize: "var(--text-footnote)", color: "var(--text-secondary)" }}>Authenticating session...</p>
-        </div>
-      </div>
-    );
-  }
-
-  // 2. Unauthenticated State -> Show Login Screen
-  if (!isAuthenticated) {
-    return <LoginScreen />;
-  }
-
-  // 3. Authenticated State -> Show Workflow Editor
+  // Editor is mounted only for authenticated users or an isolated local demo.
   return (
     <main className="min-h-screen text-white flex flex-col" style={{ background: "var(--bg-primary)" }}>
 
@@ -1089,9 +1196,9 @@ export default function Home() {
             <div className="text-right hidden lg:block">
               <div className="flex items-center justify-end gap-1.5">
                 <span className="truncate max-w-[160px]" style={{ fontSize: "var(--text-caption)", fontWeight: 500, color: "var(--text-secondary)" }}>
-                  {user?.displayName || user?.email?.split("@")[0] || "User"}
+                  {isDemo ? "Guest demo" : user?.displayName || user?.email?.split("@")[0] || "User"}
                 </span>
-                {role && (
+                {role && !isDemo && (
                   <span style={{
                     borderRadius: "var(--radius-sm)",
                     background: "var(--accent-dim)",
@@ -1124,11 +1231,18 @@ export default function Home() {
                 background: "transparent",
               }}
             >
-              Sign out
+              {isDemo ? "Exit demo" : "Sign out"}
             </button>
           </div>
         </div>
       </header>
+
+      {isDemo && (
+        <div role="status" style={{ background: "var(--accent-dim)", color: "var(--text-primary)", padding: "8px 16px", fontSize: "12px" }}>
+          Guest simulation · Edits stay in this tab. AI, database, HTTP and notification steps use mock outputs; no external actions or real data. The preview follows a linear workflow and stops at a false condition.
+          {statusMessage && <span> — {statusMessage}</span>}
+        </div>
+      )}
 
       <div className="flex flex-1 overflow-hidden">
 
@@ -1266,7 +1380,7 @@ export default function Home() {
                 </div>
                 <div>
                   <p style={{ fontSize: "var(--text-caption)", fontWeight: 600, color: "var(--success)" }}>Workflow Completed</p>
-                  <p style={{ fontSize: "var(--text-caption-2)", color: "var(--text-secondary)", marginTop: "2px" }}>All steps executed successfully</p>
+                  <p style={{ fontSize: "var(--text-caption-2)", color: "var(--text-secondary)", marginTop: "2px" }}>{isDemo ? "Local simulation finished; no external actions performed." : "All steps executed successfully"}</p>
                 </div>
               </div>
               <button
