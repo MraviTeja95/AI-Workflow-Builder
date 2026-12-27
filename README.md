@@ -6,7 +6,7 @@ AI Agent Workflow Builder is a full-stack visual automation platform for designi
 
 ## Features
 
-- **Visual Workflow Canvas**: Interactive graph canvas powered by React Flow with drag-and-drop connections, custom nodes, smart snapping, and mini-map navigation.
+- **Visual Workflow Canvas**: Interactive graph canvas powered by React Flow with drag-and-drop connections, custom nodes, smart snapping, and mini-map navigation. Compact phone/tablet layouts use a full-width canvas, touch controls, a vertical starter workflow, and on-demand node palette and inspector.
 - **Trigger Node**: Initiates workflow pipelines manually or via authenticated external Webhook events with secret verification.
 - **AI Agent (Gemini Integration)**: Autonomous LLM reasoning powered by Google Gemini with prompt customization, context injection, and token tracking.
 - **Conditional Branching**: Dynamic branching supporting both structured field comparisons (contains, equals, starts with, regex) and sandboxed boolean expressions.
@@ -268,6 +268,10 @@ node scripts/test-approval-gate-e2e.mjs
 
 # Topological Graph Ordering & State Machine
 node --experimental-strip-types scripts/test-approval-gate-graph-order.mjs
+
+# Responsive guest workspace (run local production server in a separate terminal)
+# python -m pip install playwright && python -m playwright install chromium
+python scripts/test-mobile-layout.py
 ```
 
 ---

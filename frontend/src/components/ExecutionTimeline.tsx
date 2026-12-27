@@ -152,7 +152,7 @@ export function ExecutionTimeline({
   );
 
   return (
-    <div className="w-full shrink-0 select-none" style={{
+    <div className="workflow-timeline w-full shrink-0 select-none" style={{
       borderTop: "1px solid var(--separator-light)",
       background: "var(--bg-secondary)",
       padding: "10px 20px",
@@ -202,7 +202,7 @@ export function ExecutionTimeline({
       </div>
 
       {/* Horizontal step sequence */}
-      <div className="flex items-center gap-2 overflow-x-auto pb-0.5">
+      <div className="workflow-timeline-scroll flex items-center gap-2 overflow-x-auto pb-0.5">
         {orderedNodes.map((node, index) => {
           const stepRun = node.data.liveStepRun;
           const status = node.data.executionStatus;
@@ -242,8 +242,17 @@ export function ExecutionTimeline({
               )}
 
               <div
+                role="button"
+                tabIndex={0}
+                aria-label={`Inspect ${node.data.label}`}
                 onClick={() => onSelectNode(node.id)}
-                className="group shrink-0 cursor-pointer transition-all"
+                onKeyDown={(event) => {
+                  if (event.target === event.currentTarget && (event.key === "Enter" || event.key === " ")) {
+                    event.preventDefault();
+                    onSelectNode(node.id);
+                  }
+                }}
+                className="workflow-step-card group shrink-0 cursor-pointer transition-all"
                 style={{
                   borderRadius: "var(--radius-button)",
                   border: `1px solid ${cardBorder}`,

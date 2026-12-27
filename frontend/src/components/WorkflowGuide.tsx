@@ -111,7 +111,7 @@ export function WorkflowGuide({ isOpen, onClose }: WorkflowGuideProps) {
 
   return (
     <div
-      className="fixed inset-0 z-50 flex items-center justify-center p-4 animate-fade-in"
+      className="workflow-guide-overlay fixed inset-0 z-50 flex items-center justify-center p-4 animate-fade-in"
       style={{ background: "rgba(0,0,0,0.60)", backdropFilter: "blur(8px)" }}
       onClick={handleDismiss}
       role="dialog"
@@ -121,7 +121,7 @@ export function WorkflowGuide({ isOpen, onClose }: WorkflowGuideProps) {
       <div
         ref={modalRef}
         tabIndex={-1}
-        className="w-full max-w-lg overflow-hidden flex flex-col animate-scale-in outline-none"
+        className="workflow-guide-sheet w-full max-w-lg overflow-hidden flex flex-col animate-scale-in outline-none"
         style={{
           borderRadius: "var(--radius-sheet)",
           border: "1px solid var(--separator)",

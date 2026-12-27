@@ -138,7 +138,7 @@ export function NodePropertiesPanel({
 
   if (!selectedNode) {
     return (
-      <aside className="w-80 shrink-0 flex flex-col" style={{
+      <aside className="workflow-inspector w-80 shrink-0 flex flex-col" style={{
         borderLeft: "1px solid var(--separator-light)",
         padding: "var(--space-5)",
         background: "var(--bg-primary)",
@@ -192,7 +192,7 @@ export function NodePropertiesPanel({
   };
 
   return (
-    <aside className="w-80 shrink-0 overflow-y-auto flex flex-col gap-6" style={{
+    <aside className="workflow-inspector w-80 shrink-0 overflow-y-auto flex flex-col gap-6" style={{
       borderLeft: "1px solid var(--separator-light)",
       padding: "var(--space-5)",
       background: "var(--bg-primary)",
@@ -223,6 +223,7 @@ export function NodePropertiesPanel({
           <button
             onClick={onDeselectNode}
             title="Deselect Node"
+            aria-label="Deselect node"
             className="transition-colors cursor-pointer"
             style={{
               borderRadius: "var(--radius-sm)",
